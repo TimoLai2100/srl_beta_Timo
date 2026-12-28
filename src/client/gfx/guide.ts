@@ -1,6 +1,6 @@
 /** The line on the road: arrows along the best way round, and where the car has to slow down for it. */
 import * as THREE from "three";
-import { fit } from "../../sim/ai.ts";
+import { bendy, fit } from "../../sim/ai.ts";
 import type { Line } from "../../sim/line.ts";
 import { clamp01 } from "../../sim/math.ts";
 import { at, sample, type Track } from "../../sim/track.ts";
@@ -31,7 +31,7 @@ void main(){ float s=vI.x, k=vI.y, x=abs(vX), wx=fwidth(vX)*.8+1e-4, ws=fwidth(s
   }
   /** all: the whole line, not only where the brakes are needed. */
   update(c: Vehicle, all: boolean, dt: number): void {
-    const { t, line: L, pos, info, how } = this, P = { x: 0, y: 0, z: 0, tx: 0, tz: 0 }, s0 = Math.floor((c.loc.s + 5) / GAP) * GAP, good = Math.max(0.7, Math.min(1.04, fit(c))) * 0.985; let u = Math.max(4, c.vx), mark = -1;
+    const { t, line: L, pos, info, how } = this, P = { x: 0, y: 0, z: 0, tx: 0, tz: 0 }, s0 = Math.floor((c.loc.s + 5) / GAP) * GAP, good = Math.max(0.7, Math.min(1.04, fit(c) * bendy(c))) * 0.985; let u = Math.max(4, c.vx), mark = -1;
     // What the bends and the brakes allow, not how fast the car usually gets: with a tow or a trick it is faster, and that is no reason to brake.
     // Drives ahead in the mind: on the gas until the bend asks for less, a tenth of a second earlier than the best in the league would brake.
     for (let i = 0; i < N; i++) {

@@ -5,8 +5,10 @@ import { clamp, clamp01 } from "../../sim/math.ts";
 import { SERVICE } from "../../sim/pit.ts";
 import type { Race } from "../../sim/race.ts";
 import { flow, VOLT } from "../../sim/special.ts";
+import { warmth } from "../../sim/tyres.ts";
 import { save } from "../store.ts";
 import { time } from "../ui/dom.ts";
+import { heatColour } from "../ui/stats.ts";
 
 const FONT = '"Archivo Variable", sans-serif', MONO = '"Martian Mono Variable", monospace', BACK = "#04060a", DIM = "#7d8597", INK = "#f4f2ec", GOOD = "#53d98a", WARM = "#ffc53d", HOT = "#ff4f43", COLD = "#5cc7ff", BEST = "#c07bff";
 type Ctx = CanvasRenderingContext2D;
@@ -17,8 +19,7 @@ let idle: THREE.CanvasTexture | null = null;
 export function idleScreen(): THREE.CanvasTexture { if (!idle) { const c = document.createElement("canvas"); c.width = c.height = 320; const x = c.getContext("2d")!; x.fillStyle = "#05070b"; x.fillRect(0, 0, 320, 320); for (const y of [80, 240]) write(x, "SRL", 160, y, 64, "#3f7f88"); idle = new THREE.CanvasTexture(c); idle.colorSpace = THREE.SRGBColorSpace; idle.anisotropy = 4; } return idle; }
 
 /** Everything a page can show, worked out once per picture. */
-interface Now { rev: number; rpm: number; v: number; unit: string; gear: string; lap: number; last: number; best: number; delta: number | null; pos: number; of: number; lapNo: string; ahead: number | null; behind: number | null; race: boolean; temp: readonly number[]; wear: readonly number[]; share: number; active: boolean; count: number; plan: number; /** Kilowatts through the motors, below zero on the way back. */ kw: number; damage: boolean; pit: boolean; limiter: boolean }
-const tyre = (T: number): string => (T < 65 ? COLD : T < 112 ? GOOD : T < 128 ? WARM : HOT);
+interface Now { rev: number; rpm: number; v: number; unit: string; gear: string; lap: number; last: number; best: number; delta: number | null; pos: number; of: number; lapNo: string; ahead: number | null; behind: number | null; race: boolean; temp: readonly number[]; /** -1 cold to 1 cooked. */ warm: readonly number[]; wear: readonly number[]; share: number; active: boolean; count: number; plan: number; /** Kilowatts through the motors, below zero on the way back. */ kw: number; damage: boolean; pit: boolean; limiter: boolean }
 const gap = (g: number | null): string => (g === null ? "–" : g > 99 ? ">99" : g.toFixed(1)), diff = (d: number | null): string => (d === null ? "–.––" : `${d < 0 ? "−" : "+"}${Math.min(99, Math.abs(d)).toFixed(2)}`);
 
 export class Dash {
@@ -38,7 +39,7 @@ export class Dash {
   }
   private read(R: Race, i: number): Now {
     const c = R.cars[i]!, st = R.st[i]!, sp = R.sp[i]!, race = R.cfg.mode === "race", volt = sp.kind === "surge", kmh = save.settings.units === "kmh", near = (d: 1 | -1): number | null => { if (!race || R.phase !== "run") return null; const o = R.order[st.pos - 1 - d]; return o === undefined || R.st[o]!.out ? null : R.gap(i, d); };
-    return { rev: clamp01((c.rpm / c.spec.redline - 0.45) / 0.53), rpm: c.rpm, v: Math.round(c.speed * (kmh ? 3.6 : 2.23694)), unit: kmh ? "km/h" : "mph", gear: c.gear < 0 ? "R" : c.spec.gears.length === 1 ? "D" : c.gear === 0 ? "N" : String(c.gear), lap: st.lap > 0 && R.phase !== "grid" ? R.time - st.lapStart : 0, last: st.last, best: st.best, delta: this.d, pos: st.pos, of: R.order.length, lapNo: race ? `${Math.max(1, Math.min(st.lap, R.cfg.laps))}/${R.cfg.laps}` : String(Math.max(0, st.lap)), ahead: near(1), behind: near(-1), race, temp: c.temp, wear: c.wear, share: volt && race ? sp.energy : sp.charge, active: sp.active, count: sp.count, plan: volt && race ? R.left(i) : 0, kw: volt ? Math.round(flow(c) / 5) * 5 : 0, damage: c.dmg.engine > 0.4 || c.dmg.susp.some((s) => s > 0.5), pit: st.pit.at !== 0, limiter: R.limited(i) && st.pit.at !== SERVICE };
+    return { rev: clamp01((c.rpm / c.spec.redline - 0.45) / 0.53), rpm: c.rpm, v: Math.round(c.speed * (kmh ? 3.6 : 2.23694)), unit: kmh ? "km/h" : "mph", gear: c.gear < 0 ? "R" : c.spec.gears.length === 1 ? "D" : c.gear === 0 ? "N" : String(c.gear), lap: st.lap > 0 && R.phase !== "grid" ? R.time - st.lapStart : 0, last: st.last, best: st.best, delta: this.d, pos: st.pos, of: R.order.length, lapNo: race ? `${Math.max(1, Math.min(st.lap, R.cfg.laps))}/${R.cfg.laps}` : String(Math.max(0, st.lap)), ahead: near(1), behind: near(-1), race, temp: c.temp, warm: c.temp.map((t) => warmth(t, c.tyre)), wear: c.wear, share: volt && race ? sp.energy : sp.charge, active: sp.active, count: sp.count, plan: volt && race ? R.left(i) : 0, kw: volt ? Math.round(flow(c) / 5) * 5 : 0, damage: c.dmg.engine > 0.4 || c.dmg.susp.some((s) => s > 0.5), pit: st.pit.at !== 0, limiter: R.limited(i) && st.pit.at !== SERVICE };
   }
   /** A dozen pictures a second: the lights for the revs run on their own, and nobody reads faster. */
   update(dt: number, R: Race, i: number): void {
@@ -49,7 +50,7 @@ export class Dash {
   /** Revs as a row of blocks that grow towards the limiter. */
   private bars(px: number, py: number, w: number, h: number, rev: number, n = 24, cols: readonly [number, string][] = [[0.6, GOOD], [0.85, WARM], [1.1, HOT]]): void { const x = this.x, g = w / n; for (let i = 0; i < n; i++) { const k = (i + 0.5) / n, up = h * (0.45 + 0.55 * k); x.fillStyle = rev > k ? cols.find((c) => k < c[0])![1] : "#1a202c"; x.fillRect(px + i * g, py + h - up, g * 0.74, up); } }
   private cell(px: number, py: number, w: number, h: number, name: string, val: string, col = INK, size = h * 0.52, back = "#10151f"): void { box(this.x, px, py, w, h, back); write(this.x, name, px + 14, py + 20, 22, DIM, "left", FONT, 650); write(this.x, val, px + w / 2, py + h * 0.62, size, col, "center", MONO, 600); }
-  private tyres(px: number, py: number, w: number, h: number, n: Now, named = true): void { const x = this.x; for (let i = 0; i < 4; i++) { const qx = px + (i & 1) * (w / 2 + 4), qy = py + (i >> 1) * (h / 2 + 4); box(x, qx, qy, w / 2 - 4, h / 2 - 4, tyre(n.temp[i]!), 12); write(x, String(Math.round(n.temp[i]!)), qx + w / 4 - 2, qy + h / 4 - 2, Math.min(h * 0.24, w * 0.21), "#06130c", "center", MONO, 700); if (named) { x.fillStyle = "rgba(0,0,0,.35)"; x.fillRect(qx + 8, qy + h / 2 - 16, (w / 2 - 20) * clamp01(n.wear[i]!), 6); } } }
+  private tyres(px: number, py: number, w: number, h: number, n: Now, named = true): void { const x = this.x; for (let i = 0; i < 4; i++) { const qx = px + (i & 1) * (w / 2 + 4), qy = py + (i >> 1) * (h / 2 + 4); box(x, qx, qy, w / 2 - 4, h / 2 - 4, heatColour(n.warm[i]!), 12); write(x, String(Math.round(n.temp[i]!)), qx + w / 4 - 2, qy + h / 4 - 2, Math.min(h * 0.24, w * 0.21), n.warm[i]! < -0.3 ? "#fff" : "#06130c", "center", MONO, 700); if (named) { x.fillStyle = "rgba(0,0,0,.35)"; x.fillRect(qx + 8, qy + h / 2 - 16, (w / 2 - 20) * clamp01(n.wear[i]!), 6); } } }
 
   private stock(n: Now, H: number): void {
     const x = this.x, A = "#ffb43c", rows = 9; for (let i = 0; i <= rows; i++) { const px = 40 + (944 * i) / rows; write(x, String(i), px, 30, 34, i >= 8 ? HOT : DIM, "center", FONT, 700); } const w = 944 * clamp01(n.rpm / 9000), y = 52, h = 66; box(x, 40, y, 944, h, "#191307", 6); const g = x.createLinearGradient(40, 0, 984, 0); g.addColorStop(0, "#6a3d06"); g.addColorStop(0.75, A); g.addColorStop(0.93, HOT); x.fillStyle = g; x.fillRect(40, y, w, h); x.fillStyle = "#fff6e0"; x.fillRect(36 + w, y - 8, 8, h + 16);
@@ -61,7 +62,7 @@ export class Dash {
     const x = this.x; this.bars(24, 18, 976, 84, n.rev, 30, [[0.62, COLD], [0.86, "#ffffff"], [1.1, HOT]]); box(x, 392, 124, 240, 262, "#0d131d", 18); write(x, n.gear, 512, 262, 260, INK, "center", FONT, 900);
     write(x, String(n.v), 366, 214, 150, INK, "right", FONT, 820); write(x, n.unit, 366, 300, 34, DIM, "right"); write(x, n.lap > 0 ? time(n.lap, 1) : "0:00.0", 366, 352, 62, COLD, "right", MONO, 600);
     write(x, n.race ? `P${n.pos}` : "–", 1000, 190, 104, INK, "right"); write(x, `LAP ${n.lapNo}`, 1000, 268, 40, DIM, "right"); write(x, diff(n.delta), 1000, 344, 80, n.delta === null ? DIM : n.delta < 0 ? GOOD : HOT, "right", MONO, 600);
-    const y = H - 104; write(x, "PUSH", 24, y + 26, 28, DIM, "left"); for (let i = 0; i < 6; i++) box(x, 24 + i * 46, y + 48, 38, 40, i < n.count ? (n.active && i === n.count - 1 ? "#fff" : HOT) : "#1a202c", 7); write(x, n.last ? time(n.last) : "–:––.–––", 512, y + 66, 50, DIM, "center", MONO, 500); for (let i = 0; i < 4; i++) { box(x, 712 + i * 74, y + 14, 66, 76, tyre(n.temp[i]!), 9); write(x, String(Math.round(n.temp[i]!)), 745 + i * 74, y + 54, 30, "#06130c", "center", MONO, 700); }
+    const y = H - 104; write(x, "PUSH", 24, y + 26, 28, DIM, "left"); for (let i = 0; i < 6; i++) box(x, 24 + i * 46, y + 48, 38, 40, i < n.count ? (n.active && i === n.count - 1 ? "#fff" : HOT) : "#1a202c", 7); write(x, n.last ? time(n.last) : "–:––.–––", 512, y + 66, 50, DIM, "center", MONO, 500); for (let i = 0; i < 4; i++) { box(x, 712 + i * 74, y + 14, 66, 76, heatColour(n.warm[i]!), 9); write(x, String(Math.round(n.temp[i]!)), 745 + i * 74, y + 54, 30, n.warm[i]! < -0.3 ? "#fff" : "#06130c", "center", MONO, 700); }
   }
   private gt(n: Now, H: number): void {
     const x = this.x; this.bars(20, 14, 984, 64, n.rev, 36); const y = 92, h = 236; box(x, 384, y, 256, h, n.rev > 0.97 ? HOT : "#142036", 14); write(x, n.gear, 512, y + h / 2 + 8, 240, INK, "center", FONT, 900);

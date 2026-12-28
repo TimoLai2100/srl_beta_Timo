@@ -446,7 +446,7 @@ export class Race {
     const st = this.st[i]!, c = this.cars[i]!, free = st.onT - st.pushT < CUT.push && (!st.pushD || st.pushD === Math.sign(c.loc.d));
     // Out again before the last time was settled: what that was worth goes on the new account. Unless somebody else did it.
     if (st.cut && free) this.settle(i); const old = st.cut, kept = old ? this.gained(i) : 0;
-    const back = mod(Math.floor(mod(st.onAt, this.track.length) / MARK) - 6, this.nMarks), t0 = this.marks[i]![back]!, from = st.onAt - mod(st.onAt - (back + 1) * MARK, this.track.length), early = !old && t0 > 0 && st.onT - t0 < 15 ? clamp(this.ideal(from, st.onAt) - (st.onT - t0), 0, 0.6) : 0;
+    const back = mod(Math.floor(mod(st.onAt, this.track.length) / MARK) - 6, this.nMarks), t0 = this.marks[i]![back]!, from = st.onAt - mod(st.onAt - (back + 1) * MARK, this.track.length), early = !old && t0 > 0 && st.onT - t0 < 15 ? clamp(this.ideal(from, st.onAt) - (st.onT - t0), 0, 1.2) : 0;
     st.cut = { at: st.onAt, t: st.onT, on: false, back: 0, backT: 0, early, kept, free, wide: !!old?.wide, told: !!old?.told, ahead: this.cars.flatMap((o, j): [number, number][] => { const d = this.st[j]!.prog - st.prog, gap = d / Math.max(10, o.speed); return j !== i && /* Whoever was alongside is nobody to overtake. */ d > 5 && gap < 4 && this.fair(j) ? [[j, gap]] : []; }) };
   }
   /** A car on the road that drives its race: not spun, not in the pits, not in trouble. */
@@ -455,8 +455,8 @@ export class Race {
   /** Seconds this way was quicker than the quickest one on the road, or than the cars it led past. */
   private gained(i: number): number {
     const st = this.st[i]!, c = st.cut!, on = c.on; let g = this.ideal(c.at, on ? c.back : st.prog) - ((on ? c.backT : this.time) - c.t);
-    // On the road again the speed from outside still pays, and so did not braking on the way in. Neither counts for more than the way outside itself. Driving slower than usual gives time back.
-    const way = on ? this.ideal(c.back, st.prog) : 0, took = on ? this.time - c.backT : 0; if (g > CUT.least) g += Math.min(g, c.early + Math.max(0, way - took)); g += c.kept + Math.min(0, way / clamp(st.form, 0.75, 1) - took);
+    // On the road again the speed from outside still pays, for no more than the way outside itself was worth. So did not braking on the way in, and that counts in full: otherwise whoever crosses slowly keeps it. Driving slower than usual gives time back.
+    const way = on ? this.ideal(c.back, st.prog) : 0, took = on ? this.time - c.backT : 0; if (g > CUT.least) g += Math.min(Math.max(g, c.early), c.early + Math.max(0, way - took)); g += c.kept + Math.min(0, way / clamp(st.form, 0.75, 1) - took);
     if (on) for (const [j, gap] of c.ahead) { const o = this.st[j]!, d = st.prog - o.prog; if (d > 0 && !o.out && o.pit.at === ROAD) g = Math.max(g, gap + d / Math.max(10, this.cars[j]!.speed)); }
     return g;
   }

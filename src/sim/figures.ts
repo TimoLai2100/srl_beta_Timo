@@ -8,15 +8,15 @@ import { createVehicle, DT, FULL_ASSISTS, noControls, place, stepVehicle } from 
 export interface Figures { /** The most the engine or the motors give, horsepower. */ hp: number; kg: number; /** km/h. */ top: number; /** Seconds from standstill. */ to100: number; to200: number; /** Metres from 200 km/h to a stop. */ stop: number }
 /** Measured in the trim for qualifying, where a car shows all it has. The prototype: with both its engines. */
 const TABLE: Record<string, Figures> = {
-  stock: { hp: 745, kg: 1540, top: 340, to100: 3.1, to200: 8.3, stop: 104 },
-  cup: { hp: 495, kg: 1275, top: 301, to100: 3.2, to200: 9.4, stop: 97 },
-  gt: { hp: 590, kg: 1310, top: 302, to100: 2.9, to200: 8.3, stop: 92 },
-  "formula-oval": { hp: 935, kg: 790, top: 381, to100: 2.7, to200: 5.1, stop: 79 },
-  formula: { hp: 935, kg: 790, top: 346, to100: 2.6, to200: 4.9, stop: 68 },
-  volt: { hp: 820, kg: 1036, top: 336, to100: 1.8, to200: 4.4, stop: 81 },
+  stock: { hp: 745, kg: 1540, top: 340, to100: 3, to200: 8.3, stop: 102 },
+  cup: { hp: 495, kg: 1275, top: 301, to100: 3.2, to200: 9.4, stop: 94 },
+  gt: { hp: 590, kg: 1310, top: 302, to100: 2.9, to200: 8.2, stop: 89 },
+  "formula-oval": { hp: 935, kg: 790, top: 381, to100: 2.7, to200: 5.1, stop: 77 },
+  formula: { hp: 935, kg: 790, top: 346, to100: 2.5, to200: 4.9, stop: 67 },
+  volt: { hp: 820, kg: 1036, top: 336, to100: 1.7, to200: 4.4, stop: 80 },
   proto: { hp: 1160, kg: 925, top: 368, to100: 1.9, to200: 3.8, stop: 58 },
-  zenith: { hp: 1555, kg: 900, top: 416, to100: 1.5, to200: 2.7, stop: 56 },
-  shadow: { hp: 660, kg: 1160, top: 305, to100: 2.8, to200: 7.7, stop: 101 },
+  zenith: { hp: 1555, kg: 900, top: 416, to100: 1.4, to200: 2.7, stop: 56 },
+  shadow: { hp: 660, kg: 1160, top: 305, to100: 2.8, to200: 7.7, stop: 98 },
 };
 export const figures = (id: string): Figures => TABLE[id]!;
 /** One line of the page that shows the next series. `low`: less is better. `most`: a full bar. */
@@ -35,6 +35,6 @@ const flatten = (t: Track): Track => ({ ...t, k: new Float64Array(t.n), bank: ne
 export function measure(id: string, on: Track, mode: "race" | "quali" = "quali", boost = 1): Figures {
   const S = trimFor(id, mode), t = flatten(on), c = createVehicle(S), u = noControls(); c.powerMul = boost; place(c, t, 20, 0, 0); for (let i = 0; i < 480; i++) stepVehicle(c, t, u, FULL_ASSISTS);
   const both = S.special === "hybrid"; let to100 = 0, to200 = 0, top = 0, power = 0; u.throttle = 1; for (let i = 1; i < 90 / DT; i++) { c.extraF = both && c.vx > HYBRID.from ? pull(c.vx) : 0; if (c.p.x > t.length * 0.8) place(c, t, 20, 0, c.vx); stepVehicle(c, t, u, FULL_ASSISTS); if (!to100 && c.vx * 3.6 >= 100) to100 = i * DT; if (!to200 && c.vx * 3.6 >= 200) to200 = i * DT; top = Math.max(top, c.vx); power = Math.max(power, (c.power + c.extraF * c.vx) / 0.93); }
-  c.extraF = 0;  place(c, t, 20, 0, 200 / 3.6); const x = c.p.x; u.throttle = 0; u.brake = 1; for (let i = 0; i < 12 / DT && c.vx > 0.3; i++) stepVehicle(c, t, u, FULL_ASSISTS);
+  c.extraF = 0; /* The long straight has cooled the tyres, and nobody measures brakes on cold ones. */ c.temp.fill(90); place(c, t, 20, 0, 200 / 3.6); const x = c.p.x; u.throttle = 0; u.brake = 1; for (let i = 0; i < 12 / DT && c.vx > 0.3; i++) stepVehicle(c, t, u, FULL_ASSISTS);
   const one = (v: number): number => Math.round(v * 10) / 10; return { hp: Math.round(power / 735.5 / 5) * 5, kg: S.mass, top: Math.round(top * 3.6), to100: one(to100), to200: one(to200), stop: Math.round(c.p.x - x) };
 }

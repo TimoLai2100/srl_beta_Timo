@@ -14,7 +14,7 @@ import { KEYS_L, KEYS_R, save, type Action, type Keys, type Rig, type Source } f
 export type Device = "keys" | "keysL" | "keysR" | "wheel" | "touch" | `pad${number}`;
 export type Nav = "up" | "down" | "left" | "right" | "ok" | "back" | "menu" | "alt" | "prev" | "next";
 /** What a controller's buttons do until the driver changes it. */
-export const PAD1: Partial<Record<Action, number[]>> = { throttle: [PB.rt], brake: [PB.lt], boost: [PB.south], hand: [PB.east], up: [PB.rb, PB.west], down: [PB.lb], look: [PB.r3, PB.down], camera: [PB.north], rescue: [PB.view], pause: [PB.menu], pit: [PB.up] };
+export const PAD1: Partial<Record<Action, number[]>> = { throttle: [PB.rt], brake: [PB.lt], boost: [PB.south], hand: [PB.east], up: [PB.rb, PB.west], down: [PB.lb], look: [PB.r3, PB.down], camera: [PB.north], rescue: [PB.view], pause: [PB.menu], pit: [PB.up], stats: [PB.l3] };
 const padKeys = (a: Action): number[] => save.settings.pad[a] ?? PAD1[a] ?? [];
 
 const down = new Set<string>();
@@ -106,7 +106,7 @@ export class Slot {
   held(a: Action): boolean { return this.now.has(a); }
   /** Call once per frame. Turns device state into car controls. */
   read(v: Vehicle, dt: number, out: Controls): void {
-    const pad = this.pad(); this.seen = pad ? stateOf(pad) : null; this.prev = this.now; this.now = new Set(); for (const a of ["hand", "boost", "up", "down", "look", "camera", "rescue", "pause", "pit"] as const) if (this.want(a) > 0.5) this.now.add(a); if (this.device === "touch") finger.tap.clear();
+    const pad = this.pad(); this.seen = pad ? stateOf(pad) : null; this.prev = this.now; this.now = new Set(); for (const a of ["hand", "boost", "up", "down", "look", "camera", "rescue", "pause", "pit", "stats"] as const) if (this.want(a) > 0.5) this.now.add(a); if (this.device === "touch") finger.tap.clear();
     const S = save.settings, arrows = this.device === "touch" && S.touch === "arrows", dir = this.want("steerR") - this.want("steerL"), t = this.want("throttle"), b = this.want("brake"), H = this.hands, help = this.raw ? -1 : S.help;
     if (this.device === "wheel" && !S.rigStick) { out.steer = wheelRack(dir, S.wheelRange); H.thr = t; H.brk = b; }
     else out.steer = H.move(v, this.device.startsWith("keys") || arrows ? "keys" : this.device === "touch" ? (S.touch === "tilt" && tilt.live ? "tilt" : "thumb") : "stick", this.device === "wheel" ? stick(dir, S.deadzone, S.curve) : dir, t, b, help, dt);

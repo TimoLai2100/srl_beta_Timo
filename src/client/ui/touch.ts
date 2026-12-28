@@ -12,7 +12,7 @@ import { el, move, text } from "./dom.ts";
 import { Latch, press, slide } from "./thumb.ts";
 
 interface Finger { k: "steer" | "pedal" | "key"; x: number; y: number; x0: number; y0: number; a?: Action; el?: HTMLElement }
-const ICON = { pause: "M8 5v14M16 5v14", rescue: "M12 20V9M6.5 14 12 8.5l5.5 5.5M5 4h14", /* A mirror with what is behind you in it. */ look: "M12 4.2V7M3.6 7h16.8a1.7 1.7 0 0 1 1.7 1.9l-.7 5.6a1.9 1.9 0 0 1-1.9 1.7h-15a1.9 1.9 0 0 1-1.9-1.7l-.7-5.6A1.7 1.7 0 0 1 3.6 7ZM8.8 10.2 12 13l3.2-2.8", camera: "M3 7.5h11.5v9H3ZM14.5 11 21 7.5v9L14.5 13" };
+const ICON = { /* A wheel seen from the side. */ stats: "M12 3.2a8.8 8.8 0 1 0 0 17.6a8.8 8.8 0 1 0 0-17.6M12 8.4a3.6 3.6 0 1 0 0 7.2a3.6 3.6 0 1 0 0-7.2M12 3.2v5.2M12 15.6v5.2M3.2 12h5.2M15.6 12h5.2", pause: "M8 5v14M16 5v14", rescue: "M12 20V9M6.5 14 12 8.5l5.5 5.5M5 4h14", /* A mirror with what is behind you in it. */ look: "M12 4.2V7M3.6 7h16.8a1.7 1.7 0 0 1 1.7 1.9l-.7 5.6a1.9 1.9 0 0 1-1.9 1.7h-15a1.9 1.9 0 0 1-1.9-1.7l-.7-5.6A1.7 1.7 0 0 1 3.6 7ZM8.8 10.2 12 13l3.2-2.8", camera: "M3 7.5h11.5v9H3ZM14.5 11 21 7.5v9L14.5 13" };
 function icon(d: string): SVGSVGElement { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"), p = document.createElementNS(s.namespaceURI, "path"); s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true"); p.setAttribute("d", d); s.append(p); return s as SVGSVGElement; }
 
 export class Touch {
@@ -20,11 +20,11 @@ export class Touch {
   private pad = el("div", { class: "t-pad" }); private dot = el("i"); private arrows = [el("div", { class: "t-arrow l" }), el("div", { class: "t-arrow r" })]; private hint = el("p", { class: "t-hint" });
   private gas = el("div", { class: "t-ped g" }); private brake = el("div", { class: "t-ped b" }); private gasF = el("i"); private brakeF = el("i"); private pit: HTMLButtonElement; private rescue: HTMLButtonElement; private gears: HTMLElement; private pits: boolean;
 
-  constructor(special: HTMLElement, power: Special, pits: boolean, board: () => void) {
+  constructor(special: HTMLElement, power: Special, pits: boolean, board: () => void, stats = true) {
     this.board = board; this.power = power; this.pits = pits; special.dataset.a = "boost"; const key = (a: Action, name: string, ...kids: (Node | string)[]) => el("button", { type: "button", tabindex: "-1", "data-a": a, "aria-label": name }, ...kids) as HTMLButtonElement;
     this.pit = key("pit", "Pit stop", "Pit stop"); this.pit.className = "t-pit"; this.pit.hidden = true; this.rescue = key("rescue", "Back on track", icon(ICON.rescue), "Back on track"); this.rescue.className = "t-rescue"; this.rescue.hidden = true;
     this.pad.append(this.dot); this.gas.append(this.gasF, el("span", {}, "Gas")); this.brake.append(this.brakeF, el("span", {}, "Brake")); this.gears = el("div", { class: "t-gears" }, key("down", "Gear down", "−"), key("up", "Gear up", "+"));
-    this.root.append(this.pad, ...this.arrows, this.brake, this.gas, this.hint, this.gears, el("div", { class: "t-side" }, key("look", "Look back, for as long as you hold it", icon(ICON.look), el("span", {}, "Behind")), special), this.rescue, el("button", { type: "button", tabindex: "-1", class: "t-who", "aria-label": "Show everybody and the map" }), el("div", { class: "t-tools" }, this.pit, key("camera", "Next camera", icon(ICON.camera), el("span", {}, "Camera")), key("pause", "Pause", icon(ICON.pause))));
+    this.root.append(this.pad, ...this.arrows, this.brake, this.gas, this.hint, this.gears, el("div", { class: "t-side" }, key("look", "Look back, for as long as you hold it", icon(ICON.look), el("span", {}, "Behind")), special), this.rescue, el("button", { type: "button", tabindex: "-1", class: "t-who", "aria-label": "Show everybody and the map" }), el("div", { class: "t-tools" }, this.pit, stats ? key("stats", "Car stats", icon(ICON.stats), el("span", {}, "Car")) : "", key("camera", "Next camera", icon(ICON.camera), el("span", {}, "Camera")), key("pause", "Pause", icon(ICON.pause))));
     // Without this, Safari zooms, selects text, or swipes back out of the race from the edge.
     this.root.addEventListener("touchstart", (e) => e.preventDefault(), { passive: false }); this.root.addEventListener("contextmenu", (e) => e.preventDefault());
     this.root.addEventListener("pointerdown", (e) => this.down(e)); this.root.addEventListener("pointermove", (e) => { const f = this.fingers.get(e.pointerId); if (f) { f.x = e.clientX; f.y = e.clientY; this.apply(); } });
