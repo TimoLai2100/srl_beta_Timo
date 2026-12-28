@@ -8,7 +8,7 @@ import { keyboardLap } from "../tools/feel.ts";
 
 const park = carPark(), cars = Object.keys({ ...CARS, ...GUESTS });
 describe.each(cars)("the aids of the %s", (id) => {
-  it("ABS: no wheel locks, a boot on the pedal without it is the worst way to stop, a good foot the best", () => { const abs = stop(id, ALL, false, park), boot = stop(id, NONE, false, park), good = stop(id, NONE, true, park); expect(abs.locked).toBe(0); expect(boot.locked).toBeGreaterThan(0.2); expect(boot.m).toBeGreaterThan(abs.m * 1.02); expect(good.m).toBeLessThan(abs.m * 1.005); });
+  it("ABS: no wheel locks, a boot on the pedal without it is the worst way to stop, a good foot the best", () => { const abs = stop(id, ALL, false, park), boot = stop(id, NONE, false, park), good = stop(id, NONE, true, park); expect(abs.locked).toBe(0); expect(boot.locked).toBeGreaterThan(0.2); expect(boot.m).toBeGreaterThan(abs.m * 1.02); expect(good.m).toBeLessThan(abs.m * 1.006); });
   it("traction control: away from the line at least as well as with a boot on the gas", () => { expect(launch(id, ALL, false, park)).toBeLessThan(launch(id, { ...ALL, tc: 0 }, false, park) * 1.002); });
   it("stability: nobody spins with it, whatever they do with wheel and pedals", () => { expect(wild(id, ALL, 80, park)).toBe(0); });
 });

@@ -6,6 +6,7 @@
 import type { CarSpec } from "./cars.ts";
 import { approach, clamp, clamp01, curve, len2, len3, lerp, qFromForwardUp, qNormalize, qRotate, type Quat, qUnrotate, smooth, v3, type Vec3 } from "./math.ts";
 import { pitO, pitU, TYRES, WALL_HALF } from "./pit.ts";
+import { AIR, holdOf, MOST, warmth } from "./tyres.ts";
 import { at, damp, locate, nearestIndex, newLoc, SURFACE, type Loc, type Track } from "./track.ts";
 
 export const DT = 1 / 240;
@@ -59,7 +60,7 @@ export interface Vehicle {
 export function createVehicle(spec: CarSpec): Vehicle {
   return {
     spec, p: v3(), v: v3(), w: v3(), q: { x: 0, y: 0, z: 0, w: 1 },
-    om: [0, 0, 0, 0], comp: [0, 0, 0, 0], sa: [0, 0, 0, 0], temp: [82, 82, 82, 82], wear: [0, 0, 0, 0],
+    om: [0, 0, 0, 0], comp: [0, 0, 0, 0], sa: [0, 0, 0, 0], temp: spec.heatF ? [90, 90, 90, 90] : [82, 82, 82, 82], wear: [0, 0, 0, 0],
     steer: 0, gear: 1, rpm: spec.idle, shift: 0, throttle: 0, brake: 0, powerMul: 1, dragMul: 1, dfMul: 1, extraF: 0, suck: 0, tow: 0, dirty: 0, grip: 1, rain: false, tyre: 0, wearMul: 1,
     dmg: noDamage(), damageScale: 1, tough: 1, spare: 1, loc: newLoc(),
     speed: 0, vx: 0, vy: 0, onGround: 0, load: [0, 0, 0, 0], slip: [0, 0, 0, 0], surf: [0, 0, 0, 0], spinK: [0, 0, 0, 0],
@@ -113,6 +114,10 @@ const SETTLE = { own: 5, help: 20, usual: 0.6 } as const;
  * `rackOn`, `rackOff`: how far keys and sticks may lean on the front tyres with all the steering help and with hardly any.
  */
 export const COST = { abs: 0.7, turn: 0.7, tc: 0.93, bend: 1.55, front: 1.05, firm: 3, esc: 0.3, auto: 1.8, rackOn: 0.95, rackOff: 1.08 } as const;
+/** The hard rubber of the kart. It has no working window to look after, only a gentle curve that all the lessons are tuned to: its grip, and how it warms up and cools down. */
+const plain = (T: number): number => { const k = (T - 92) / 62; return 1 - 0.13 * Math.min(1.6, k * k); }, plainHeat = (T: number, work: number, roll: number, v: number): number => work * 0.00021 + roll * 0.0000046 - (T - 38) * (0.025 + v * 0.0011) - Math.max(0, T - 112) * 0.22;
+/** How much less a cold tyre holds once it slides: it lets go more suddenly. */
+const COLD_SLIDE = 0.08;
 /** Grip that a locked wheel loses on top of sliding. */
 const LOCKED = 0.14;
 /** Grip against combined slip (1 = peak): rises, peaks, then falls to a plateau so slides can be caught. */
@@ -284,14 +289,14 @@ export function stepVehicle(c: Vehicle, t: Track, u: Controls, as: Assists, dt =
     const target = Math.atan2(vs, ref);
     c.sa[i] = c.sa[i]! + (target - c.sa[i]!) * Math.min(1, (Math.max(Math.abs(vl), 6) * dt) / 0.24);
     const surf = wl.surface, wet = c.rain ? c.grip * damp(t, wl.i, wl.d, surf) : c.grip;
-    const tk = (c.temp[i]! - 92) / 62, heat = 1 - 0.13 * Math.min(1.6, tk * tk);
+    const heats = front ? S.heatF : S.heatR, warm = heats ? warmth(c.temp[i]!, c.tyre) : 0, less = heats ? 1 - holdOf(warm) : 0, slide = S.slide + COLD_SLIDE * Math.min(0, warm);
     const loadS = 1 - 0.055 * (Fz / fzNom - 1);
-    const mu = (front ? S.muF : S.muR) * GRIP[surf]! * wet * rubber.grip * heat * (1 - 0.16 * c.wear[i]!) * clamp(loadS, 0.72, 1.12) * (lost ? 0.45 : 1);
+    const mu = (front ? S.muF : S.muR) * GRIP[surf]! * wet * rubber.grip * (heats ? 1 : plain(c.temp[i]!)) * (1 - 0.16 * c.wear[i]!) * clamp(loadS, 0.72, 1.12) * (lost ? 0.45 : 1);
     const sa = c.sa[i]! / S.peakA;
     let om = c.om[i]!;
     const kap0 = (om * rad - vl) / ref;
     const s0 = len2(kap0 / S.peakK, sa);
-    const f0 = (tyre(s0, S.slide) * mu * Fz) / Math.max(s0, 1e-4);
+    /* Rolling along or pulling gently, nobody notices the cold. It is the last of the grip that is missing. */ const f0 = (tyre(s0, slide) * (1 - less * Math.min(1, s0)) * mu * Fz) / Math.max(s0, 1e-4);
     // Semi-implicit wheel spin: stable at any speed.
     const dF = (f0 * rad) / (S.peakK * ref);
     const Fx0 = (f0 * kap0) / S.peakK;
@@ -305,7 +310,7 @@ export function stepVehicle(c: Vehicle, t: Track, u: Controls, as: Assists, dt =
     const kap = (om * rad - vl) / ref;
     const sk = kap / S.peakK, s = len2(sk, sa);
     // A wheel that stands still melts one spot of its tread and holds less than one that only slips.
-    const f = (tyre(s, S.slide) * mu * Fz * (kap < -0.3 ? 1 - LOCKED * smooth(0.3, 0.9, -kap) : 1)) / Math.max(s, 1e-4);
+    const f = (tyre(s, slide) * (1 - less * Math.min(1, s)) * mu * Fz * (kap < -0.3 ? 1 - LOCKED * smooth(0.3, 0.9, -kap) : 1)) / Math.max(s, 1e-4);
     let Fx = f * sk - roll / rad, Fy = -f * sa;
     // Digging sideways through gravel slows the car.
     if (surf === SURFACE.gravel) Fy -= Math.sign(vs) * Math.min(Math.abs(vs) * 0.12, 0.35) * Fz;
@@ -318,9 +323,10 @@ export function stepVehicle(c: Vehicle, t: Track, u: Controls, as: Assists, dt =
     const ax = rx + U.x * lift, ay = ry + U.y * lift, az = rz + U.z * lift;
     Tq.x += ay * gz - az * gy; Tq.y += az * gx - ax * gz; Tq.z += ax * gy - ay * gx;
     if (front) align += Fy * (1 - clamp01(Math.abs(sa) * 0.75) * 0.8);
-    // Heat from sliding, cooling from air; wear from work done.
-    const work = Math.min(1.2e5, (Math.abs(Fx * kap) + Math.abs(Fy * Math.tan(c.sa[i]!))) * ref);
-    c.temp[i] = c.temp[i]! + (work * 0.00021 + Fz * Math.abs(vl) * 0.0000046 - (c.temp[i]! - 38) * (0.025 + Math.abs(vl) * 0.0011) - Math.max(0, c.temp[i]! - 112) * 0.22) * dt;
+    // Heat from sliding, cooling from air; wear from work done. A tyre that slides past its best heats up at once, one that only rolls along behind a safety car hardly at all.
+    // The hotter it is, the less it takes up, and what it has it only loses to the air: so it gets hot quickly and stays hot for a while.
+    const work = Math.min(1.2e5, (Math.abs(Fx * kap) + Math.abs(Fy * Math.tan(c.sa[i]!))) * ref), over = c.temp[i]! - AIR;
+    c.temp[i] = c.temp[i]! + (!heats ? plainHeat(c.temp[i]!, work, Fz * Math.abs(vl), Math.abs(vl)) : work * Math.min(s * s, 2.2) * heats * 0.00021 * Math.max(0, 1 - over / MOST) + Fz * Math.abs(vl) * 0.0000032 - over * (0.02 + Math.abs(vl) * 0.0008)) * dt;
     c.wear[i] = Math.min(1, c.wear[i]! + work * wearing * dt * (c.temp[i]! > 125 ? 2 : 1));
   }
   c.onGround = ground;
@@ -335,7 +341,7 @@ export function stepVehicle(c: Vehicle, t: Track, u: Controls, as: Assists, dt =
   if (as.stability > 0 && ground >= 3 && vF > 6) {
     const right = -yaw, ask = (steerA - Math.atan2(vR + right * S.a, vF)) / S.peakA, load = (m * G * c.loc.ny + dfF + dfR) / m;
     // What the fronts are asked for, as a yaw rate the tyres can sustain.
-    const hold = S.muF * GRIP[c.loc.surface]! * c.grip * load * 0.94 * Math.sign(ask) * tyre(Math.min(1, Math.abs(ask)), 1), want = (hold - G * R.y) / vF;
+    const hold = S.muF * GRIP[c.loc.surface]! * c.grip * (S.heatF ? (holdOf(warmth(c.temp[0]!, c.tyre)) + holdOf(warmth(c.temp[1]!, c.tyre))) / 2 : 1) * load * 0.94 * Math.sign(ask) * tyre(Math.min(1, Math.abs(ask)), 1), want = (hold - G * R.y) / vF;
     const tail = (vR - right * S.b) / vF / S.peakA, over = Math.sign(tail) * Math.max(0, Math.abs(tail) - 0.95);
     // It only ever holds the body back. Turning in is the driver's own work.
     const back = clamp((want - right) * 9 + over * S.peakA * 60, -9, 9), turn = back * right < 0 || over !== 0 ? back * smooth(6, 14, vF) * as.stability : 0, M = -turn * m * S.gyr[1] * S.gyr[1];

@@ -364,6 +364,15 @@ Neither of them may ever be the quicker way.
 - For three more seconds others can drive through it from behind. It can't drive through anybody in front of it.
 - Rivals who get stuck are put back by the same rule.
 
+## Tyres and the car stats
+
+- A tyre works between 80 and 118 °C, a wet one 16 degrees lower. Below that it is slippery, by up to a fifth at the limit, and it is painted a strong blue. Above it turns yellow, orange and red and loses up to 15 per cent.
+- Behind the safety car the tyres go cold. The first corners after the green light have to be driven with care, by the rivals too: they brake earlier, and so does the line on the road.
+- A lock-up or a long slide shows at once and stays for about ten seconds.
+- In the small picture of the car on the race screen the colour of a tyre is its temperature, and how high the colour reaches is the rubber that is left. "Cold tyres" or "hot tyres" stands below it while it matters.
+- **Car stats** has the rest: every tyre with its temperature, the working range and the rubber left, then the damage to each part and what repairs add to a stop. Tab opens and closes it, the button "Car" on a phone, the left stick pressed on a controller. The key can be changed. It stays closed until somebody asks, so that the race screen stays free.
+- The rental kart has none of this.
+
 ## Pit stops
 
 Almost every circuit has a pit lane beside the start line, with one box per driver. Only the Dustvale bowl is too short for one.

@@ -4,6 +4,7 @@ import type { Line } from "./line.ts";
 import { boxU, LEAVING, pathO, PIT_LIMIT, pitO, pitU, ROAD, SERVICE, TYRES, type PitLane, type PitStatus } from "./pit.ts";
 import { sample, type Track } from "./track.ts";
 import { noControls, type Controls, type Vehicle } from "./vehicle.ts";
+import { holdOf, warmth } from "./tyres.ts";
 import type { Special, SpecialZones } from "./special.ts";
 import { inZone, VORTEX } from "./special.ts";
 
@@ -53,6 +54,10 @@ function spotAt(t: Track, s: number, d: number): typeof spot {
   spot.x = lerp(t.px[i0]!, t.px[i1]!, f0) - lerp(t.tz[i0]!, t.tz[i1]!, f0) * d; spot.z = lerp(t.pz[i0]!, t.pz[i1]!, f0) + lerp(t.tx[i0]!, t.tx[i1]!, f0) * d; return spot;
 }
 
+/** Grip left by the temperature of the tyres, 1 at work: that of the axle with less of it. The wheel that carries more counts for more. */
+export function grippy(c: Vehicle): number { if (!c.spec.heatF) return 1; const at = (l: 0 | 2, r: 1 | 3): number => { const a = c.load[l]! + 500, b = c.load[r]! + 500; return (holdOf(warmth(c.temp[l]!, c.tyre)) * a + holdOf(warmth(c.temp[r]!, c.tyre)) * b) / (a + b); }; return Math.min(at(0, 1), at(2, 3)); }
+/** What that leaves of the speed through a bend. On a straight it costs nothing. */
+export const bendy = (c: Vehicle): number => 0.5 + 0.5 * grippy(c);
 /** Corner speed this car is still good for, against a whole one on new hard tyres: rubber, bent bodywork, lost wings. */
 export const fit = (c: Vehicle): number => (1 + (TYRES[c.tyre]!.grip - 1) * 0.5) * (1 - 0.085 * Math.max(c.wear[0]!, c.wear[1]!, c.wear[2]!, c.wear[3]!)) * (1 - 0.12 * c.dmg.front) * (c.dmg.wingF ? 0.94 : 1) * (c.dmg.wingR ? 0.9 : 1);
 
@@ -142,7 +147,7 @@ export function driveAi(ai: AiDriver, me: number, w: AiView, dt: number): Contro
   // --- Pedals. ---
   const pace = (paceOf(ai.skill) + ai.mood) * (ai.slip > 0 ? 1.05 : 1) * fit(c) * (1 - c.dirty * S.dirty * 0.25);
   // With a boost or a tow only the corners set the limit, not what the engine usually manages.
-  const vs = sample(t, x.active || c.tow > 0.2 ? L.m : L.v, s + v * 0.1) * pace;
+  const bends = sample(t, L.m, s + v * 0.1) * bendy(c), vs = (x.active || c.tow > 0.2 ? bends : Math.min(bends, sample(t, L.v, s + v * 0.1))) * pace;
   // Fans that suck the car down are worth a little more speed in the bend.
   let target = Math.min(x.kind === "vortex" && x.active && Math.abs(k0) > 0.002 ? vs * (1 + (0.05 * c.suck) / VORTEX.pull) : vs, cap);
   const offRoad = Math.abs(d) > hw + 0.5;
@@ -220,7 +225,7 @@ export function drivePit(me: number, w: AiView, u: Controls): Controls {
   const look = 4 + v * 0.32, m = look * clamp(4.6 / Math.max(v, 1), 0.06, 0.6), g = way(s + look); let to = d + clamp(g - d, -m, m); if (lo <= hi) to = clamp(to, lo, hi);
   const h = spotAt(t, s + look, to); u.steer = aim(c, h.x, h.z, v);
   // Speed: what the way allows further on, the limit line, the box.
-  let target = Math.min(cap, sample(t, w.line.v, s) * 0.99 * fit(c)); const dec = easy(c), mu = Math.min(S.muF, S.muR) * 0.86 * c.grip;
+  let target = Math.min(cap, sample(t, w.line.v, s) * 0.99 * fit(c) * bendy(c)); const dec = easy(c), mu = Math.min(S.muF, S.muR) * 0.86 * c.grip * grippy(c);
   for (let x = 0; x < 130; x += 13) { const y = s + x, a = pitU(t, y), i = Math.floor(mod(y, t.length) / t.ds) % t.n, k = t.k[i]!, D = way(y), over = Math.max(0, Math.abs(D) - t.hw[i]!), kk = k / Math.max(0.2, 1 + k * D); if (Math.abs(kk) < 1e-3) continue; const b = t.bank[i]! * Math.sign(k) * Math.exp(-over / 5), g1 = mu * (over > 0 ? 0.93 : 1), lim = (9.81 * (g1 + b)) / (Math.abs(kk) * Math.max(0.2, 1 - g1 * b)); void a; target = Math.min(target, Math.sqrt(lim + 2 * dec * 0.8 * x)); }
   if (at < P.a) target = Math.min(target, Math.sqrt(PIT_LIMIT ** 2 + 2 * dec * Math.max(0, P.a - 5 - at)) - 0.4); else if (at < P.c + 1) target = Math.min(target, PIT_LIMIT - 0.3);
   let hold = 0; const left = box - at, bite = S.brake / (S.rf * S.mass);
