@@ -1,7 +1,8 @@
 /** All sound: buses, cars, impacts, interface, voices. Starts on the first click, as browsers require. */
 import * as THREE from "three";
 import { clamp, clamp01, lerp } from "../../sim/math.ts";
-import { specOf } from "../../sim/cars.ts";
+import { type SpecialKind, specOf } from "../../sim/cars.ts";
+import type { Vehicle } from "../../sim/vehicle.ts";
 import { SERVICE } from "../../sim/pit.ts";
 import type { Race, RaceEvent } from "../../sim/race.ts";
 import { engine } from "../engine.ts";
@@ -21,6 +22,10 @@ const loops = import.meta.glob("./loops/*.mp3", { query: "?url", import: "defaul
 const files = import.meta.glob("./voice/*.mp3", { query: "?url", import: "default", eager: true }) as Record<string, string>;
 interface Bank { rpm: number[]; on: AudioBuffer[]; off: AudioBuffer[] }
 interface EngineVoice { id: string; src: AudioBufferSourceNode[]; g: GainNode[]; out: GainNode; lp: BiquadFilterNode; pan: PannerNode | null; bank: Bank; whine: OscillatorNode | null; wg: GainNode | null; car: number; rpm: number; dist: number }
+/** What a special power sounds like: how loud and where its rush of air lies, Hz, and what it starts with. */
+const VOICE: Record<SpecialKind, { v: number; f: number; hit: "punch" | "tone" | "air" }> = {
+  none: { v: 0, f: 800, hit: "air" }, slingshot: { v: 0.75, f: 520, hit: "punch" }, push: { v: 0.65, f: 760, hit: "punch" }, redline: { v: 0.8, f: 640, hit: "punch" }, drs: { v: 0.55, f: 1500, hit: "air" }, override: { v: 0.45, f: 1900, hit: "tone" }, surge: { v: 0.4, f: 2300, hit: "tone" }, hybrid: { v: 0.42, f: 2100, hit: "tone" }, vortex: { v: 0.95, f: 420, hit: "air" },
+};
 const V = new THREE.Vector3(), F = new THREE.Vector3(), U = new THREE.Vector3();
 
 class Audio {
@@ -34,7 +39,7 @@ class Audio {
     this.room = c.createConvolver(); this.room.buffer = space(c, 1.1, 0.5); const rg = c.createGain(); rg.gain.value = 0.22; this.room.connect(rg).connect(this.master); this.music = new Music(c, this.bMus); this.music.play(this.scene, this.car); this.volumes();
     this.hits = [crash(c, 1, 0.12), crash(c, 2, 0.35), crash(c, 3, 0.7), crash(c, 4, 1)]; this.wn = noise(c, 2.3); const brown = noise(c, 2.9, 1);
     const loop = (k: string, b: AudioBuffer, type: BiquadFilterType, f: number, q: number, rate = 1) => { const s = c.createBufferSource(); s.buffer = b; s.loop = true; s.playbackRate.value = rate; const bf = c.createBiquadFilter(); bf.type = type; bf.frequency.value = f; bf.Q.value = q; const g = c.createGain(); g.gain.value = 0; s.connect(bf).connect(g).connect(this.bFx); s.start(0, Math.random()); this.loops[k] = { g, f: bf, s }; };
-    loop("wind", this.wn, "bandpass", 500, 0.5); loop("rush", brown, "lowpass", 300, 0.6); loop("squeal", this.wn, "bandpass", 950, 9); loop("scrub", this.wn, "bandpass", 420, 1.6); loop("kerb", brown, "lowpass", 180, 4); loop("dirt", brown, "bandpass", 420, 0.7, 1.4); loop("scrape", this.wn, "bandpass", 2300, 2.2, 0.8); loop("rain", this.wn, "highpass", 2400, 0.4, 0.9); loop("beam", this.wn, "bandpass", 1200, 7);
+    loop("wind", this.wn, "bandpass", 500, 0.5); loop("rush", brown, "lowpass", 300, 0.6); loop("squeal", this.wn, "bandpass", 950, 9); loop("scrub", this.wn, "bandpass", 420, 1.6); loop("kerb", brown, "lowpass", 180, 4); loop("dirt", brown, "bandpass", 420, 0.7, 1.4); loop("scrape", this.wn, "bandpass", 2300, 2.2, 0.8); loop("rain", this.wn, "highpass", 2400, 0.4, 0.9); loop("beam", this.wn, "bandpass", 1200, 7); loop("jet", this.wn, "bandpass", 900, 1.1, 0.8); loop("wake", brown, "bandpass", 150, 1.6, 0.9);
     document.addEventListener("visibilitychange", () => { if (document.hidden) void c.suspend(); else void c.resume(); });
     if (this.race) this.enter(this.race, this.players);
   }
@@ -72,8 +77,20 @@ class Audio {
     for (const v of this.others) { if (v.car < 0) { v.out.gain.setTargetAtTime(0, t, 0.05); continue; } const q = s.car(v.car), d = Math.hypot(q.p.x - cam.x, q.p.z - cam.z), rate = dt > 0 ? (d - v.dist) / dt : 0; v.dist = d; const dop = clamp(340 / (340 + clamp(rate, -110, 110)), 0.74, 1.4); this.place(v.pan!, q.p.x, q.p.y, q.p.z, t); this.rev(v, q.rpm * dop, clamp01(q.throttle * 0.7 + 0.3), 0.75 * off * (solid ? 1 : 0), t, q.spec); }
     const L = this.loops, set = (k: string, v: number, f?: number) => { const l = L[k]!; l.g.gain.setTargetAtTime(v * off, t, 0.05); if (f) l.f.frequency.setTargetAtTime(f, t, 0.06); }, sp = me.speed / 90, slip = Math.max(...me.slip.map((x, i) => (me.load[i]! > 200 && me.surf[i]! !== 2 && me.surf[i]! !== 3 ? x : 0))), dirt = me.surf.filter((x) => x === 2 || x === 3).length / 4, kerb = me.surf.filter((x) => x === 1).length / 4, wet = r.cfg.wet ? 1 : 0;
     const W = r.track, side = me.loc.d > 0 ? W.wallR : W.wallL, gap = side[me.loc.i % W.n]! - Math.abs(me.loc.d), /* A wall throws the noise back. Its posts chop it up, and that is how you hear how fast they go by. */ wall = clamp01((8 - gap) / 7) * clamp01(sp * 1.6 - 0.35), chop = 1 + 0.3 * wall * Math.sin(me.loc.s * 0.785), /* Air that another car pushes aside. */ gust = near.reduce((a, x) => { const q = s.car(x.i); return a + clamp01((9 - x.d) / 7) * clamp01((Math.abs(q.speed - me.speed) - 3) / 25); }, 0);
-    { /* With fans in front of your face you hear the hole in the air behind another car. */ const f = s.players[0]?.rig.mode === "cockpit" || s.players[0]?.rig.mode === "hood" ? this.fans : 0; set("wind", (Math.min(1.7, sp * sp) * 0.38 + wall * 0.2 * chop + Math.min(1, gust) * 0.25) * (1 + f * 0.9) * (1 - me.tow * (f ? 0.8 : 0.45)) * (1 + f * 0.14 * Math.sin(t * 7.3) * Math.sin(t * 2.9)), (300 + 1100 * sp) * (1 - f * me.tow * 0.35)); } set("rush", Math.min(1.3, sp) * 0.58 * (1 + 0.5 * wall * chop), 110 + 340 * sp + 260 * wall); const sq = clamp01((slip - 0.92) * 1.5) * clamp01(me.speed / 9) * (1 - wet * 0.75); set("squeal", sq * 0.75, 760 + 260 * Math.min(2, slip) + me.speed * 3); set("scrub", clamp01(slip - 0.6) * clamp01(me.speed / 20) * 0.35, 340 + me.speed * 4); set("kerb", kerb * clamp01(me.speed / 20) * (this.shaker ? 2 : 1.3), 90 + me.speed * 2.6); set("dirt", dirt * clamp01(me.speed / 18) * 1.2, 260 + me.speed * 6); set("rain", wet * 0.16 + wet * sp * 0.2); L.scrape!.g.gain.setTargetAtTime(0, t, 0.07);
-    this.excite = Math.max(0, this.excite - dt * 0.25); this.outside(s, t, off); set("beam", 0.45 * s.beam, 700 + 2600 * s.arrive); this.tighten(s, dt);
+    { /* With fans in front of your face you hear the hole in the air behind another car. */ const f = s.players[0]?.rig.mode === "cockpit" || s.players[0]?.rig.mode === "hood" ? this.fans : 0; set("wind", (Math.min(1.7, sp * sp) * 0.38 + wall * 0.2 * chop + Math.min(1, gust) * 0.25) * (1 + f * 0.9) * (1 - me.tow * (f ? 0.8 : 0.6)) * (1 + f * 0.14 * Math.sin(t * 7.3) * Math.sin(t * 2.9)), (300 + 1100 * sp) * (1 - f * me.tow * 0.35)); } set("rush", Math.min(1.3, sp) * 0.58 * (1 + 0.5 * wall * chop), 110 + 340 * sp + 260 * wall); const sq = clamp01((slip - 0.92) * 1.5) * clamp01(me.speed / 9) * (1 - wet * 0.75); set("squeal", sq * 0.75, 760 + 260 * Math.min(2, slip) + me.speed * 3); set("scrub", clamp01(slip - 0.6) * clamp01(me.speed / 20) * 0.35, 340 + me.speed * 4); set("kerb", kerb * clamp01(me.speed / 20) * (this.shaker ? 2 : 1.3), 90 + me.speed * 2.6); set("dirt", dirt * clamp01(me.speed / 18) * 1.2, 260 + me.speed * 6); set("rain", wet * 0.16 + wet * sp * 0.2); L.scrape!.g.gain.setTargetAtTime(0, t, 0.07);
+    this.thrust(s, me, off, set); this.excite = Math.max(0, this.excite - dt * 0.25); this.outside(s, t, off); set("beam", 0.45 * s.beam, 700 + 2600 * s.arrive); this.tighten(s, dt);
+  }
+  private readonly fired = [false, false];
+  /** The special power, for as long as it works, and the air of the car ahead that beats on yours. */
+  private thrust(s: Session, me: Vehicle, off: number, set: (k: string, v: number, f?: number) => void): void {
+    const r = s.race, i = s.watching >= 0 ? s.watching : (this.players[0] ?? 0), x = r.sp[i]!, k = off * s.thrust.jets.power(i), sp = clamp01(me.speed / 80), T = VOICE[x.kind], t = this.ctx!.currentTime;
+    set("jet", k * T.v * (0.45 + 0.55 * me.throttle) * (x.kind === "redline" ? 0.6 + 0.6 * clamp01(x.charge) : 1), T.f + 900 * sp + (x.kind === "redline" ? 900 * clamp01(x.charge) : 0)); set("wake", clamp01(me.tow * 1.3) * sp * 0.75 * (1 + 0.45 * Math.sin(t * 23) * Math.sin(t * 5.1)), 120 + 90 * sp);
+    this.players.slice(0, 2).forEach((q, n) => { const on = r.sp[q]!.active; if (on && !this.fired[n] && off) this.fire(r.sp[q]!.kind); this.fired[n] = on; });
+  }
+  /** The moment it comes on. Engines get a punch, batteries a rising tone, wings and fans a rush of air. */
+  private fire(kind: SpecialKind): void {
+    const c = this.ctx!, t = c.currentTime, T = VOICE[kind], n = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); n.buffer = this.wn; f.type = "bandpass"; f.Q.value = 0.9; f.frequency.setValueAtTime(T.f * 0.5, t); f.frequency.exponentialRampToValueAtTime(T.f * 3.2, t + 0.35); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.7 * T.v + 0.15, t + 0.05); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.75); n.connect(f).connect(g).connect(this.bFx); n.start(t); n.stop(t + 0.8);
+    if (T.hit === "punch") { this.blip(118, 0.42, "sine", 0.6, 38); this.blip(64, 0.16, "square", 0.14, 40); } else if (T.hit === "tone") { this.blip(220, 0.5, "sawtooth", 0.07, 1240); this.blip(330, 0.55, "sine", 0.16, 1860); this.blip(90, 0.3, "sine", 0.4, 46); }
   }
   /** People, horns, the helicopter and rockets: loud where they are. */
   private field: { chat: GainNode; roar: GainNode } | null = null; private asked = false; private rotor: { g: GainNode; p: PannerNode } | null = null; private horn: AudioBuffer | null = null; private hornAt = 9; private bangs = 0;

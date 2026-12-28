@@ -340,6 +340,16 @@ A few things only show above 400 km/h, where a car moves 1.9 metres from one pic
 - **Wind** grows without an end, a wall close by throws it back, chopped up by its posts, and passing cars push a gust at you.
 - No coloured edges and hardly a darker rim: those belong to the simulation, not to speed.
 
+### What a boost and a slipstream look and sound like
+
+`gfx/thrust.ts` draws all of it in three calls and changes nothing about how fast a car is. `FEEL` in there has one row for each special power: its colour, how far the lens opens, how far the car runs away from the camera, how much air flies past. The race display and the camera read the same row, `VOICE` in `audio/audio.ts` has the sounds.
+
+- **Jets** leave every car whose power works, not only yours: flames from the exhausts it really has (`CarModel.exhaust`), light from its lamps or wheels, vapour from the wing, and a pool of light on the road.
+- **Rush** is air in streaks past the camera, for your own power only. Each half of a shared screen gets its own.
+- **Wake** is the tunnel behind the nearest car ahead (`wakeOf`). It is about as wide and as long as the tow in `wakes()` (`sim/collide.ts`). If one changes, change the other. It shows faintly from up to seven metres to the side, so you can see where to go, and gets bright once you are in it. The display says how much less drag you have, from `Vehicle.tow` and the car's own figure.
+- All of it is written into the mask of the picture, or the streaks of `post.ts` would wipe it off the road. Replays and photographs leave it out: a recording doesn't know who had the power on.
+- "Calm the light" and "Camera shake" turn it down. `tests/thrust.test.ts` holds the rest.
+
 **Smoke** comes from heat (`client/rubber.ts`). Sliding warms the skin of a tyre, and only above a threshold it smokes. A clean start and braking with ABS never do. `tests/rubber.test.ts` holds that.
 
 ## Two ways to draw
