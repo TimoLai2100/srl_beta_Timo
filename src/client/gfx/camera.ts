@@ -5,6 +5,7 @@ import type { CarSpec } from "../../sim/cars.ts";
 import { pitU } from "../../sim/pit.ts";
 import { at, type Track } from "../../sim/track.ts";
 import type { Camera } from "../store.ts";
+import type { Feel } from "./thrust.ts";
 
 const V = new THREE.Vector3(), W = new THREE.Vector3(), F = new THREE.Vector3(), U = new THREE.Vector3(), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), TURN = new THREE.Euler(0, 0, 0, "YXZ");
 /** An upright phone sees little to the sides, so it gets a taller picture. */
@@ -21,18 +22,19 @@ export function tarmac(s: number): number { const w = (l: number, a: number): nu
 
 export class Rig {
   readonly cam: THREE.PerspectiveCamera; mode: Camera = "chase"; /** The driver looks back: what follows the car, and none of the car in the way. */ back = false; /** Films the car from ahead, for replays. */ front = false; /** A walk round the car while the crew works. side: 1 the garages are on the right. */ tour = { on: false, side: 1 }; private orbit = 0; private walked = 0; baseFov = 66; shake = 0.7; /** What the rig in your room adds to the views from inside, 0..1 each: it leans, the belts hold you, the seat shakes. */ readonly feel = { lean: 0, belts: 0, shaker: 0 }; private heave = 0; private jolt = 0; private tug = 0; private shift = 0;
-  private dir = new THREE.Vector3(0, 0, -1); private y = 0; private want = 0; private rise = 0; private kick = 0; private g = new THREE.Vector2(); private fov = 66; private lean = 0; private fresh = true; private t = 0; private boost = 0; /** What rises ahead gets a longer lens: a wide one makes a molehill out of every mountain. */ private climb = 0;
+  private dir = new THREE.Vector3(0, 0, -1); private y = 0; private want = 0; private rise = 0; private kick = 0; private g = new THREE.Vector2(); private fov = 66; private lean = 0; private fresh = true; private t = 0; private boost = 0; /** The first moment of a boost, 1 and fading. */ private shove = 0; private fired = false; /** How deep in the wake of another car. */ private tow = 0; /** What rises ahead gets a longer lens: a wide one makes a molehill out of every mountain. */ private climb = 0;
   constructor(aspect: number) { this.cam = new THREE.PerspectiveCamera(66, aspect, 0.08, 40000); }
   snap(): void { this.fresh = true; }
   /** The gearbox gives you a push in the back. */
   gear(): void { this.shift = 1; }
   hit(dv: number): void { this.kick = Math.min(1.6, this.kick + dv * 0.07); }
-  update(r: Ride, eye: THREE.Vector3, hood: THREE.Vector3, S: CarSpec, dt: number, boost = 0, close = 1): void {
-    const c = this.cam, sp = clamp01(r.speed / (S.id === "kart" ? 42 : 90)); this.t += dt; this.kick *= Math.exp(-dt * 5); this.boost += (boost - this.boost) * Math.min(1, dt * 4);
+  update(r: Ride, eye: THREE.Vector3, hood: THREE.Vector3, S: CarSpec, dt: number, boost = 0, close = 1, feel: Feel | null = null, tow = 0): void {
+    const c = this.cam, sp = clamp01(r.speed / (S.id === "kart" ? 42 : 90)); this.t += dt; this.kick *= Math.exp(-dt * 5); this.boost += (boost - this.boost) * Math.min(1, dt * (boost > this.boost ? 6 : 2.5));
+    /* Whoever turns the shaking down gets less of all this too. */ const soft = Math.min(1, 0.25 + this.shake), on = boost > 0; if (on && !this.fired && !this.fresh) this.shove = 1; this.fired = on; this.shove *= Math.exp(-dt * 2.2); this.tow += (tow - this.tow) * Math.min(1, dt * 3); const go = this.boost * soft, hit = this.shove * soft;
     F.set(0, 0, -1).applyQuaternion(r.q); U.set(0, 1, 0).applyQuaternion(r.q);
     this.g.x += (r.ay - this.g.x) * Math.min(1, dt * 5); this.g.y += (r.ax - this.g.y) * Math.min(1, dt * 5);
     const n = (k: number) => Math.sin(this.t * k) * 0.6 + Math.sin(this.t * k * 1.73 + 1.3) * 0.4;
-    const amp = this.shake * (0.0013 * sp * sp + r.rough * 0.006 * sp + this.kick * 0.07); /* The road itself, as the springs feel it. No sine wave does what tarmac does. */ this.jolt += ((r.bump ?? 0) * this.shake * (0.4 + 0.6 * sp) - this.jolt) * (1 - Math.exp(-dt * 60));
+    const amp = this.shake * (0.0013 * sp * sp + r.rough * 0.006 * sp + this.kick * 0.07 + (this.boost * (feel?.shake ?? 0) * 0.0016 + this.tow * 0.0009) * sp); /* The road itself, as the springs feel it. No sine wave does what tarmac does. */ this.jolt += ((r.bump ?? 0) * this.shake * (0.4 + 0.6 * sp) - this.jolt) * (1 - Math.exp(-dt * 60));
     if (this.back) {
       // From above the tail, so that a wing is no more than the lower edge of the picture.
       V.set(0, (S.id === "kart" ? 1.25 : S.openWheel ? 1.5 : 1.62) - S.cg + n(47) * amp, S.boxZ + S.hz - 0.3).applyQuaternion(r.q).add(r.p); c.position.copy(V); Q.setFromEuler(TURN.set(-0.1 + n(59) * amp * 0.4, Math.PI, n(43) * amp * 0.5)); c.quaternion.copy(r.q).multiply(Q); c.fov = tall(60, c.aspect); c.updateProjectionMatrix(); c.updateMatrixWorld(); this.fresh = true; return;
@@ -43,8 +45,8 @@ export class Rig {
       // Follow where the car is going, not where it points: slides become visible.
       W.copy(r.v); if (r.speed > 4) W.normalize().lerp(F, 0.45); else W.copy(F); if (this.front) W.negate(); W.y *= 0.8; W.normalize();
       if (this.fresh) this.dir.copy(W); else this.dir.lerp(W, 1 - Math.exp(-dt * (8 + sp * 7))).normalize();
-      const pull = dist * (1 + clamp(this.g.y, -14, 14) * 0.0035 + sp * 0.05);
-      V.copy(r.p).addScaledVector(this.dir, -pull); const want = V.y + h + Math.max(0, -this.dir.y) * 0.25 * pull; if (this.fresh) { this.y = this.want = want; this.rise = 0; }
+      const pull = dist * (1 + clamp(this.g.y, -14, 14) * 0.0035 + sp * 0.05 + (go + hit * 0.5) * (feel?.away ?? 0));
+      V.copy(r.p).addScaledVector(this.dir, -pull); const want = V.y + h - go * (feel?.sink ?? 0) + Math.max(0, -this.dir.y) * 0.25 * pull; if (this.fresh) { this.y = this.want = want; this.rise = 0; }
       // A little late: over a crest the car drops away, in a dip it comes up at you. But only while the slope changes. On a long climb it keeps up, or it would sink further towards the road the faster you go.
       this.rise += ((want - this.want) / dt - this.rise) * (1 - Math.exp(-dt * 6)); this.want = want; this.y += this.rise * dt; this.y += (want - this.y) * (1 - Math.exp(-dt * 12)); const late = want - this.y, most = late > 0 ? 0.3 : 0.5; V.y = want - most * Math.tanh(late / most);
       // In a hollow the road behind is higher than the car.
@@ -62,7 +64,7 @@ export class Rig {
       V.set(x + clamp(this.g.x * -0.0014, -0.03, 0.03), y - S.cg + clamp(-Math.abs(this.g.y) * 0.0006, -0.02, 0) + n(47) * amp + buzz - this.heave * L * 0.5 - this.jolt * 0.55, z + clamp(this.g.y * 0.0018, lerp(-0.045, -0.018, this.tug), 0.03)).applyQuaternion(r.q).add(r.p); c.position.copy(V);
       Q.setFromEuler(new THREE.Euler((cock ? -0.085 : -0.03) + clamp(this.g.y * 0.0012, -0.03, 0.02) + clamp(this.g.y * 0.0016, -0.032, 0.02) * L - this.heave * L * 0.35 - this.tug * 0.009 + n(59) * amp * 0.5 + buzz * 0.8 + this.jolt * 0.8, clamp(-this.g.x * 0.0035, -0.07, 0.07), clamp(this.g.x * 0.0012, -0.025, 0.025) + clamp(this.g.x * 0.0021, -0.046, 0.046) * L + n(43) * amp * 0.6, "YXZ")); c.quaternion.copy(r.q).multiply(Q);
     }
-    const inside = this.mode === "cockpit" || this.mode === "hood", seat = this.mode === "cockpit", target = this.baseFov + (seat ? -4 : inside ? -2 : -12) + sp ** 1.6 * (seat ? 9 : inside ? 13 : 19) - Math.max(0, this.climb) * (inside ? 34 : 46) + this.boost * (seat ? 3 : 5) - (inside ? this.tug * 2.6 : 0); this.fov = this.fresh ? target : lerp(this.fov, target, Math.min(1, dt * 3)); c.fov = tall(this.fov, c.aspect); c.updateProjectionMatrix(); c.updateMatrixWorld(); this.fresh = false;
+    const inside = this.mode === "cockpit" || this.mode === "hood", seat = this.mode === "cockpit", target = this.baseFov + (seat ? -4 : inside ? -2 : -12) + sp ** 1.6 * (seat ? 9 : inside ? 13 : 19) - Math.max(0, this.climb) * (inside ? 34 : 46) + (go * (feel?.fov ?? 5) + hit * (feel?.punch ?? 0)) * (seat ? 0.6 : 1) + this.tow * 1.5 * soft - (inside ? this.tug * 2.6 : 0); this.fov = this.fresh ? target : lerp(this.fov, target, Math.min(1, dt * (3 + 5 * this.shove))); c.fov = tall(this.fov, c.aspect); c.updateProjectionMatrix(); c.updateMatrixWorld(); this.fresh = false;
   }
 }
 
