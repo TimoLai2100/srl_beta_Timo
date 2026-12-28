@@ -228,6 +228,8 @@ export function drivePit(me: number, w: AiView, u: Controls): Controls {
   let target = Math.min(cap, sample(t, w.line.v, s) * 0.99 * fit(c) * bendy(c)); const dec = easy(c), mu = Math.min(S.muF, S.muR) * 0.86 * c.grip * grippy(c);
   for (let x = 0; x < 130; x += 13) { const y = s + x, a = pitU(t, y), i = Math.floor(mod(y, t.length) / t.ds) % t.n, k = t.k[i]!, D = way(y), over = Math.max(0, Math.abs(D) - t.hw[i]!), kk = k / Math.max(0.2, 1 + k * D); if (Math.abs(kk) < 1e-3) continue; const b = t.bank[i]! * Math.sign(k) * Math.exp(-over / 5), g1 = mu * (over > 0 ? 0.93 : 1), lim = (9.81 * (g1 + b)) / (Math.abs(kk) * Math.max(0.2, 1 - g1 * b)); void a; target = Math.min(target, Math.sqrt(lim + 2 * dec * 0.8 * x)); }
   if (at < P.a) target = Math.min(target, Math.sqrt(PIT_LIMIT ** 2 + 2 * dec * Math.max(0, P.a - 5 - at)) - 0.4); else if (at < P.c + 1) target = Math.min(target, PIT_LIMIT - 0.3);
+  // Somebody alongside kept it out: slow enough to be past the end of the pit wall in time, instead of into it.
+  const miss = P.wall + S.hx + 0.4 - o; if (q.at === ROAD && at > -60 && at < P.w0 && miss > 0) target = Math.min(target, Math.max(8, (3.4 * Math.max(0, P.w0 - 4 - at)) / miss));
   let hold = 0; const left = box - at, bite = S.brake / (S.rf * S.mass);
   if (at < P.a && v > PIT_LIMIT) { const need = (v * v - PIT_LIMIT ** 2) / (2 * Math.max(1, P.a - 6 - at)); if (need > dec * 0.85) hold = clamp01(need / bite); }
   if (stop) { target = Math.min(target, Math.sqrt(2 * 4.2 * Math.max(0, left)) + 0.15); if (left < 0.25) hold = 1; else if (left < 60) hold = Math.max(hold, clamp01(((v * v) / (2 * Math.max(0.2, left)) - 2.6) / bite)); }
