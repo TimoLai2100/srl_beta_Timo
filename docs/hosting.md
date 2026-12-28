@@ -43,7 +43,7 @@ npx cf auth login --scopes account:read user:read workers:write workers_scripts:
 
 `npm run dev` in `cloudflare/` runs the same thing on your own computer, without an account.
 
-**Without a computer.** Cloudflare can build it from GitHub: in the dashboard under Workers & Pages, choose Create application, then GitHub, then this repository. After that every push goes online by itself. Nobody has tried this route with this repository yet. These are the settings it needs:
+**Without a computer.** Cloudflare can build it from GitHub: in the dashboard under Workers & Pages, choose Create application, then GitHub, then this repository. After that every push goes online by itself. These are the settings it needs:
 
 | Setting | Value |
 | --- | --- |
@@ -52,6 +52,10 @@ npx cf auth login --scopes account:read user:read workers:write workers_scripts:
 | Root directory | `cloudflare` |
 | Build command | `npm ci --prefix .. && npm run build` |
 | Deploy command | `npx cf deploy --prebuilt` |
+
+If a build says "root directory not found", these do the same from the top of the repository: root directory `/`, build command `npm ci && npm ci --prefix cloudflare && npm run build --prefix cloudflare`, deploy command `cd cloudflare && npx cf deploy --prebuilt`.
+
+**A test link for every pull request.** Switch on the builds for preview branches, with the same root directory and build command, and as preview command `npx cf previews deploy` (from the top of the repository: `cd cloudflare && npx cf previews deploy`). Without `--prebuilt`: a preview needs a build of its own and refuses the normal one. Cloudflare writes the link into the pull request. Anybody who has it can open it, and it talks to the real game server, because `GAME` in `cloudflare.config.ts` names the Worker `srl`: accounts and online races there are the real ones.
 
 ### What Cloudflare costs
 
