@@ -1,5 +1,5 @@
 /** The race display. One per local player. Reads the race; never changes it. */
-import { win } from "../device.ts";
+import { upright, win } from "../device.ts";
 import { clamp, clamp01, loopDiff, mod } from "../../sim/math.ts";
 import { boxU, fixTime, LANE_IN, PIT_LIMIT, pitU, ROAD, SERVICE, tyreName } from "../../sim/pit.ts";
 import type { RaceEvent } from "../../sim/race.ts";
@@ -13,6 +13,7 @@ import { Touch } from "./touch.ts";
 import type { Session } from "../session.ts";
 import { save } from "../store.ts";
 import { clear, cls, el, move, signed, text, time } from "./dom.ts";
+import { HOME as USUAL, inside, isHome, keyOf, PIECES, type Piece, screenOf, type Spot } from "./places.ts";
 
 export const SPECIAL: Record<string, { name: string; how: string }> = {
   none: { name: "", how: "" },
@@ -42,14 +43,36 @@ export class Hud {
     const rev = el("div", { class: "h-revs" }); for (let i = 0; i < 15; i++) { const q = el("i"); this.revs.push(q); rev.append(q); }
     const car2 = el("div", { class: "h-car" }); for (const c of ["fl", "fr", "rl", "rr"]) { const q = el("i", { class: `ty ${c}` }); this.tyres.push(q); car2.append(q); } for (const c of ["front", "rear", "left", "right"]) { const q = el("i", { class: `bd ${c}` }); this.body.push(q); car2.append(q); }
     this.sp.append(el("div", { class: "h-sp-top" }, this.spN, this.spC, this.spK), el("div", { class: "h-bar" }, this.spBar)); for (let i = 0; i < 5; i++) this.lights.append(el("i"));
-    this.map = new RoadMap(s.race.track, s.race.line.v); this.root.append(el("div", { class: "h-tl" }, race ? el("div", { class: "h-pos" }, this.pos, this.of) : null, this.lap, this.owe, race && of < 2 ? this.duel : null, race && of < 2 ? this.tower : null), el("div", { class: "h-tr" }, this.cur, this.delta, this.last, this.best, this.extra), el("div", { class: "h-bl" }, this.map.root, this.radio), this.br, this.lights, this.steward, this.flash, this.pit, this.wrong, this.rear, ...this.near); this.rear.append(this.rearN, this.rearG); this.br.append(el("div", { class: "h-dash" }, car2, el("div", { class: "h-main" }, rev, el("div", { class: "h-line" }, this.line), el("div", { class: "h-num" }, this.gear, this.speed, el("div", { class: "h-ped" }, this.pedB, this.pedT)))), this.sp); this.owe.append(this.oweT, this.oweK); this.pit.append(this.pitH, this.pitS, el("div", { class: "h-bar" }, this.pitB));
+    this.map = new RoadMap(s.race.track, s.race.line.v); this.root.append(el("div", { class: "h-tl" }, el("div", { class: "h-head" }, race ? el("div", { class: "h-pos" }, this.pos, this.of) : null, this.lap, this.owe), race && of < 2 ? this.duel : null, race && of < 2 ? this.tower : null), el("div", { class: "h-tr" }, this.cur, this.delta, this.last, this.best, this.extra), el("div", { class: "h-bl" }, this.map.root, this.radio), this.br, this.lights, this.steward, this.flash, this.pit, this.wrong, this.rear, ...this.near); this.rear.append(this.rearN, this.rearG); this.br.append(el("div", { class: "h-dash" }, car2, el("div", { class: "h-main" }, rev, el("div", { class: "h-line" }, this.line), el("div", { class: "h-num" }, this.gear, this.speed, el("div", { class: "h-ped" }, this.pedB, this.pedT)))), this.sp); this.owe.append(this.oweT, this.oweK); this.pit.append(this.pitH, this.pitS, el("div", { class: "h-bar" }, this.pitB));
     document.getElementById("ui")!.append(this.root); text(this.of, `/${s.race.entrants.length}`); const kind = s.race.sp[car]!.kind; text(this.spN, kind === "surge" && !race ? "Full power" : SPECIAL[kind]!.name); this.sp.hidden = kind === "none"; if (s.race.cfg.car === "kart") this.root.classList.add("kart"); this.track(); this.buildTower(); if (kind === "surge" && race) { const bar = el("i"), plan = el("b"), t = el("em"), box = el("div", { class: "h-en" }, el("span", {}, "Battery"), t, el("div", { class: "h-bar" }, bar, plan)); this.en = { bar, plan, text: t, box }; this.sp.append(box); } this.lights.hidden = true; this.wrong.hidden = true;
   }
   /** How much of it there is, and how large. */
-  tuned(): void { const S = save.settings, c = this.root.classList; for (const k of ["full", "race", "none"]) c.toggle(`hud-${k}`, k === S.hud); this.root.style.setProperty("--hud", String(S.textSize)); this.fits = 0; }
+  tuned(): void { const S = save.settings, c = this.root.classList; for (const k of ["full", "race", "none"]) c.toggle(`hud-${k}`, k === S.hud); this.root.style.setProperty("--hud", String(S.textSize)); this.arrange(); }
+  // --- Where its parts are, see places.ts ---
+  private placed: HTMLElement[] = []; private made = "";
+  private get way(): string | null { return this.thumbs ? this.thumbs.way : null; }
+  get screen(): string { return screenOf(this.way, upright()); }
+  /** Under which name the place of a part is kept on this screen. */
+  keyFor(p: Piece): string { return keyOf(p, this.screen, this.way); }
+  /** What belongs to a part on this screen. */
+  partsOf(p: Piece): HTMLElement[] { const q = this.thumbs ? p.thumbs : p.desk; return q ? [...this.root.querySelectorAll<HTMLElement>(q)] : []; }
+  private now(): string { return `${win.w} ${win.h} ${this.screen} ${this.way}`; }
+  /** Gives everything the size and place somebody chose. Half a screen keeps the usual layout. Nothing may end up outside the screen, however it came there. */
+  arrange(): void {
+    for (const e of this.placed) { e.style.translate = e.style.scale = ""; delete e.dataset.min; } this.placed = []; this.fits = 0; this.made = this.now(); if (this.root.classList.contains("split")) return;
+    const T = this.thumbs, moved: { s: Spot; list: HTMLElement[] }[] = []; let own = false, size = 1;
+    for (const p of PIECES) { const s = save.settings.spots[this.keyFor(p)] ?? USUAL; if (isHome(s)) continue; const list = this.partsOf(p); if (!list.length) continue; if (p.drive) own = true; if (p.id === "steer") size = s.k; for (const e of list) { e.style.translate = `${s.x * win.w}px ${s.y * win.h}px`; e.style.scale = String(s.k); if (s.min && !p.must) e.dataset.min = T?.root.contains(e) ? "faint" : "gone"; this.placed.push(e); } moved.push({ s, list }); }
+    for (const { s, list } of moved) { const r = list[0]!.getBoundingClientRect(); if (!r.width && !list[0]!.classList.contains("t-pad")) continue; const [x, y] = inside(r, win.w, win.h); if (x || y) for (const e of list) e.style.translate = `${s.x * win.w + x}px ${s.y * win.h + y}px`; }
+    T?.placed(own, size); /* How many rows fit depends on where the map is. */ if (this.rows.length && !T && this.s.race.cfg.mode === "race") this.towerUpdate();
+  }
+  /** One of everything, for whoever is arranging it: what only comes now and then is there as well. */
+  sample(): void {
+    this.lights.hidden = this.wrong.hidden = this.owe.hidden = true; this.watch("Race control speaks here.", false, 1e9); this.root.classList.remove("stern"); this.root.classList.add("hurt"); if (this.thumbs) { this.thumbs.sample(); return; }
+    clear(this.radio); this.radio.append(el("b", {}, "Tilda, race engineer"), el("span", {}, "The radio appears here.")); this.radio.className = "h-radio on"; text(this.pitH, "Box this lap"); text(this.pitS, "Medium tyres, about 24 s"); this.pit.className = "h-pit on call";
+  }
   show(on: boolean): void { this.root.style.visibility = on ? "" : "hidden"; }
   /** Swaps between the display for a desk and the one with thumbs on it. */
-  touch(on: boolean): void { if (on === !!this.thumbs) return; if (on) { this.thumbs = new Touch(this.sp, this.s.race.sp[this.car]!, !!this.s.race.track.pit && this.s.race.cfg.mode !== "quali", () => this.board()); this.root.append(this.thumbs.root); } else { this.thumbs!.free(); this.thumbs!.root.remove(); this.thumbs = null; this.br.append(this.sp); } this.root.classList.toggle("thumbs", on); this.ring = -1; this.track(); }
+  touch(on: boolean): void { if (on === !!this.thumbs) return; if (on) { this.thumbs = new Touch(this.sp, this.s.race.sp[this.car]!, !!this.s.race.track.pit && this.s.race.cfg.mode !== "quali", () => this.board()); this.root.append(this.thumbs.root); } else { this.thumbs!.free(); this.thumbs!.root.remove(); this.thumbs = null; this.br.append(this.sp); } this.root.classList.toggle("thumbs", on); this.ring = -1; this.track(); this.arrange(); }
   /** Shows everybody and the map, or puts them away again. */
   private board(): void { this.open = this.open > 0 ? 0 : 7; this.root.classList.toggle("h-all", this.open > 0); if (this.open) { this.fits = 0; if (this.s.race.cfg.mode === "race") this.towerUpdate(); this.paintMap(); } }
   private foe(k: number, car: number | undefined, gap: number, on: boolean): void { const f = this.foes[k]!, there = car !== undefined && !this.s.race.st[car]!.out; if (f.p.hidden === there) f.p.hidden = !there; if (!there) return; text(f.n, abbr(this.s.race.entrants[car]!.name)); const c = this.s.o.looks[car]?.b ?? "#fff"; if (f.p.dataset.c !== c) { f.p.dataset.c = c; f.p.style.setProperty("--c", c); } text(f.g, this.s.race.st[car]!.pit.at !== ROAD ? "PIT" : !on ? "" : gap > 90 ? "lap" : gap.toFixed(1)); }
@@ -102,6 +125,7 @@ export class Hud {
     text(this.cur, R.phase === "done" ? "" : lapT > 0 ? time(lapT, 1) : "0:00.0"); const ref = this.bestTrace?.[b] ?? -1; const d = ref >= 0 && lapT > 1 ? lapT - ref : NaN; text(this.delta, Number.isNaN(d) ? "" : signed(d, 2)); cls(this.delta, `h-delta ${d < 0 ? "up" : "down"}`);
     if (this.slow > 0.24) {
       if (this.en) { const left = R.left(this.car), more = sp.energy - left; this.en.bar.style.transform = `scaleX(${sp.energy.toFixed(3)})`; this.en.plan.style.left = `${(left * 100).toFixed(1)}%`; text(this.en.text, `${(sp.energy * VOLT.battery).toFixed(1)} kWh`); cls(this.en.box, `h-en ${more < -0.02 ? "low" : more > 0.02 ? "high" : ""}`); }
+      /* The window has another size, or the phone was turned. */ if (this.made !== this.now()) this.arrange();
       this.slow = 0; this.track(); text(this.pos, String(st.pos)); const left = R.cfg.duration ? Math.max(0, R.cfg.duration - R.elapsed) : 0; text(this.lap, race ? `Lap ${clamp(st.lap, 1, R.cfg.laps)}/${R.cfg.laps}` : R.cfg.duration ? time(Math.max(0.01, left), 0) : "Practice"); this.lap.classList.toggle("urgent", !race && !!R.cfg.duration && left < 60);
       text(this.last, st.last ? `Last ${time(st.last)}` : ""); text(this.best, st.best < Infinity ? `Best ${time(st.best)}` : ""); this.spK.hidden = sp.kind === "surge"; text(this.spK, labelFor("boost", s.players.find((p) => p.car === this.car)!.slot.device)); const shut = race && ["push", "drs", "override", "surge"].includes(sp.kind) && !sp.active ? (R.cfg.wet ? "not in the rain" : st.lap < 2 ? "from lap 2" : "") : ""; text(this.spC, sp.kind === "surge" && !race ? `${VOLT.surge} kW` : shut ? shut : sp.kind === "surge" && sp.active ? `${VOLT.surge} kW` : sp.kind === "push" || sp.kind === "surge" ? `${sp.count} left` : sp.kind === "redline" && sp.charge > 0.98 ? "too hot" : sp.active ? "on" : sp.ready ? "ready" : "");
       this.tyres.forEach((x, i) => { const t = c.temp[i]!; x.style.background = c.dmg.susp[i]! >= 1 ? "#0b0c12" : t < 70 ? "#75e8f1" : t < 112 ? "#5cc2b0" : t < 128 ? "#fcf551" : "#e5352b"; x.style.opacity = String(1 - c.wear[i]! * 0.5); }); const D = c.dmg; [D.front, D.rear, D.left, D.right].forEach((x, i) => { this.body[i]!.style.background = x < 0.06 ? "rgba(233,230,223,.28)" : x < 0.4 ? "#fcf551" : "#e5352b"; }); if (race && (T ? this.open > 0 : S.hud === "full")) this.towerUpdate(); if (race && T) { const o = R.order, on = R.phase === "run" && R.elapsed > 5; this.foe(0, st.pos > 1 ? o[st.pos - 2] : undefined, R.gap(this.car, 1), on); this.foe(1, o[st.pos], R.gap(this.car, -1), on); } if (T) this.root.classList.toggle("hurt", D.front + D.rear + D.left + D.right > 0.12 || Math.max(...c.wear) > 0.6); this.wrong.hidden = !(st.wrongT > 1.2);
@@ -130,7 +154,7 @@ export class Hud {
   /** How many rows of the board there is room for, down to the map. Under thumbs it lies over the picture, with everybody on it. */
   private fit(n: number): number {
     if (this.thumbs) return n; if (this.fits && this.s.time < this.fitAt) return this.fits; this.fitAt = this.s.time + 1.5; const row = this.rows.find((r) => !r.li.hidden)?.li.getBoundingClientRect(), top = this.tower.getBoundingClientRect().top; if (!row?.height) return n;
-    const end = this.map.root.getBoundingClientRect().top || win.h; return (this.fits = Math.min(n, Math.max(8, Math.floor((end - 10 - top) / (row.height + 1)))));
+    const map = this.map.root.getBoundingClientRect(), at = this.tower.getBoundingClientRect(), /* Only a map that lies below it is in the way. */ end = map.width && map.top > top && map.left < at.right && map.right > at.left ? map.top : win.h; return (this.fits = Math.min(n, Math.max(8, Math.floor((end - 10 - top) / (row.height + 1)))));
   }
   private towerUpdate(): void {
     // The first three always, and the rest as a window round the player.
