@@ -34,6 +34,7 @@ export const PIECES: readonly Piece[] = [
   { id: "brake", name: "Brake", thumbs: ".t-ped.b", way: true, drive: "pedal" },
   { id: "gas", name: "Gas", thumbs: ".t-ped.g", way: true, drive: "pedal" },
   { id: "gears", name: "Gears", thumbs: ".t-gears", way: true },
+  { id: "stats", name: "Car stats", thumbs: "[data-a=stats]" },
   { id: "camera", name: "Camera", thumbs: "[data-a=camera]" },
   { id: "pause", name: "Pause", thumbs: "[data-a=pause]" },
   { id: "pit", name: "Pit stop", thumbs: ".t-pit" },
