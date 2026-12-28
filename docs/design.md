@@ -389,6 +389,7 @@ The first night fits a phone better than any other device: you hold it upright a
 - **Help.** The car can accelerate by itself, and the sides can be swapped.
 - **Reading.** The road comes first. At the top left are your place, the lap, the one ahead and the one behind, and below them the road ahead with the next corner. In the middle at the bottom are speed and gear. Tilda, race control and the pits take turns at the top. A tap on your place shows everybody and the whole lap for seven seconds.
 - **Buttons.** Looking back is a button right above the special power: hold it for as long as you want to look. The camera is at the top, next to the pause. The one for the pits comes when there is a reason, "Back on track" when you are stuck, a small picture of the car when it is bent. The names of the pedals go once you know them. The names of the other buttons go with them.
+- **Your own layout.** Every button, pedal and display can be moved, made larger or smaller, or minimised, see "The race screen" below.
 - **Pages.** One thing at a time. The laptop has five entries at the thumb, and the button that starts the race is always in sight. A quick race is one page with what you have chosen, and a page of its own for each choice. A lobby has the drivers on one side and the talk on the other, upright one below the other.
 
 Every screen has a layout for both ways of holding the phone. Split screen is hidden on phones unless two controllers are connected.
@@ -403,6 +404,12 @@ Every screen has a layout for both ways of holding the phone. Split screen is hi
 | Multiplayer | Online, Ranked, and split screen with two controllers |
 
 ## Controllers
+
+**The race screen can be arranged.** Settings, Controls has "Arrange" under the cards, also in a pause. It shows the race screen with a frame round every part: drag it, pull its yellow corner or use the slider for 50 to 200 percent. "Minimise" hides a display. A button or pedal becomes a faint trace that still works, so nobody can lose the brake. Messages, the pit stop and "Back on track" can be moved but not minimised. "Put back" is for one part, "Reset all" for the whole screen. A keyboard or controller does it too: OK takes hold of a part, the arrows move it.
+
+- With Touch chosen it arranges the buttons for fingers, otherwise the display of a computer. Sideways and upright have a layout each, and the pedals, the steering and what stands beside them one for every way of steering.
+- Once a pedal or the steering has moved, a finger means whatever is closest to it, not a half of the screen. A longer steering rail needs a longer slide.
+- Split screen keeps the usual layout.
 
 **Settings, Controls** has a row of cards with every way to drive, on every device: Touch (where there is a touchscreen), Controller, Keyboard, Wheel and pedals. Below each name stands whether it is in use, ready or not connected, and below the cards only what belongs to the chosen one. It opens on the one in your hands. A card chooses a page and not a device: you drive with whatever you touch last.
 
